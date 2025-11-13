@@ -6,7 +6,8 @@ export default defineConfig({
   plugins: [react()],
   base: './',
   server: {
-    port: 5173,
+    host: '0.0.0.0',
+    port: 5000,
     strictPort: true,
   },
   build: {
@@ -19,4 +20,5 @@ export default defineConfig({
       '@assets': path.resolve(__dirname, './attached_assets'),
     },
   },
+  publicDir: 'public',
 });

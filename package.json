@@ -4,9 +4,8 @@
   "description": "MiReDo - Livre de chants numérique",
   "main": "electron/main.js",
   "scripts": {
-    "dev": "concurrently \"npm run dev:vite\" \"npm run dev:electron\"",
-    "dev:vite": "vite",
-    "dev:electron": "wait-on http://localhost:5173 && electron .",
+    "dev": "vite",
+    "dev:electron": "concurrently \"vite\" \"wait-on http://localhost:5000 && electron .\"",
     "build": "vite build",
     "preview": "vite preview"
   },

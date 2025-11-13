@@ -1,10 +1,65 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { Document, Page, pdfjs } from 'react-pdf';
+import 'react-pdf/dist/esm/Page/AnnotationLayer.css';
+import 'react-pdf/dist/esm/Page/TextLayer.css';
+import useKeyboardShortcuts from '../hooks/useKeyboardShortcuts';
+
+pdfjs.GlobalWorkerOptions.workerSrc = `//cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjs.version}/pdf.worker.min.js`;
 
 function PdfViewer({ chant, onClose, onPrevious, onNext, hasPrevious, hasNext, isFavorite, onToggleFavorite }) {
   const [zoomMode, setZoomMode] = useState('fit-page');
   const [currentPage, setCurrentPage] = useState(1);
-  const [numPages, setNumPages] = useState(1);
+  const [numPages, setNumPages] = useState(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [pdfUrl, setPdfUrl] = useState(null);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    const loadPdf = async () => {
+      try {
+        if (window.electronAPI) {
+          const path = await window.electronAPI.getPdfPath(chant.pdf);
+          if (path) {
+            setPdfUrl(path);
+          } else {
+            setError('PDF file not found');
+          }
+        } else {
+          setPdfUrl(`/assets/pdfs/${chant.pdf}`);
+        }
+      } catch (err) {
+        console.error('Error loading PDF:', err);
+        setError('Error loading PDF file');
+      }
+    };
+
+    loadPdf();
+    setCurrentPage(1);
+  }, [chant]);
+
+  const nextPage = () => {
+    if (currentPage < numPages) {
+      setCurrentPage(currentPage + 1);
+    }
+  };
+
+  const previousPage = () => {
+    if (currentPage > 1) {
+      setCurrentPage(currentPage - 1);
+    }
+  };
+
+  const resetZoom = () => {
+    setZoomMode('fit-page');
+  };
+
+  useKeyboardShortcuts({
+    onPreviousPage: previousPage,
+    onNextPage: nextPage,
+    onPreviousChant: onPrevious,
+    onNextChant: onNext,
+    onResetZoom: resetZoom,
+  });
 
   const zoomModes = [
     { id: 'fit-page', label: 'Page entière', icon: '📄' },
@@ -14,6 +69,31 @@ function PdfViewer({ chant, onClose, onPrevious, onNext, hasPrevious, hasNext, i
 
   const toggleFullscreen = () => {
     setIsFullscreen(!isFullscreen);
+  };
+
+  const onDocumentLoadSuccess = ({ numPages }) => {
+    setNumPages(numPages);
+    setError(null);
+  };
+
+  const onDocumentLoadError = (error) => {
+    console.error('Error loading PDF:', error);
+    setError(`Could not load PDF: ${chant.pdf}. Please ensure the PDF file exists in assets/pdfs/`);
+  };
+
+  const getPageWidth = () => {
+    const container = document.querySelector('.pdf-container');
+    if (!container) return 800;
+    
+    switch(zoomMode) {
+      case 'fit-width':
+        return container.clientWidth - 40;
+      case 'two-page':
+        return (container.clientWidth - 60) / 2;
+      case 'fit-page':
+      default:
+        return Math.min(800, container.clientWidth - 40);
+    }
   };
 
   return (
@@ -83,7 +163,7 @@ function PdfViewer({ chant, onClose, onPrevious, onNext, hasPrevious, hasNext, i
         </div>
       </header>
 
-      <div className="flex-1 flex items-center justify-center p-6 overflow-hidden"
+      <div className="flex-1 flex items-center justify-center p-6 overflow-auto pdf-container"
            style={{ backgroundColor: 'var(--bg-primary)' }}>
         <div className="flex items-center gap-4 h-full w-full max-w-6xl">
           <button
@@ -98,24 +178,73 @@ function PdfViewer({ chant, onClose, onPrevious, onNext, hasPrevious, hasNext, i
             <span className="text-2xl">⬅️</span>
           </button>
 
-          <div className="flex-1 h-full flex items-center justify-center">
-            <div className="card p-8 text-center h-full flex flex-col items-center justify-center">
-              <div className="text-6xl mb-4">📄</div>
-              <div className="text-xl font-semibold mb-2" style={{ color: 'var(--text-primary)' }}>
-                Visionneuse PDF
+          <div className="flex-1 h-full flex items-center justify-center overflow-auto">
+            {error ? (
+              <div className="card p-8 text-center max-w-lg">
+                <div className="text-6xl mb-4">⚠️</div>
+                <div className="text-xl font-semibold mb-2" style={{ color: 'var(--text-primary)' }}>
+                  Erreur de chargement
+                </div>
+                <div className="text-sm mb-4" style={{ color: 'var(--text-secondary)' }}>
+                  {error}
+                </div>
+                <div className="text-xs p-4 rounded-lg" style={{ backgroundColor: 'var(--bg-secondary)', color: 'var(--text-muted)' }}>
+                  <p className="mb-2"><strong>Pour afficher les PDFs:</strong></p>
+                  <p>1. Créez le dossier <code className="bg-black bg-opacity-20 px-1 rounded">assets/pdfs/</code></p>
+                  <p>2. Ajoutez vos fichiers PDF (ex: {chant.pdf})</p>
+                  <p>3. Les PDFs seront automatiquement chargés</p>
+                </div>
               </div>
-              <div className="text-sm mb-4" style={{ color: 'var(--text-muted)' }}>
-                Mode: {zoomModes.find(m => m.id === zoomMode)?.label}
+            ) : pdfUrl ? (
+              <Document
+                file={pdfUrl}
+                onLoadSuccess={onDocumentLoadSuccess}
+                onLoadError={onDocumentLoadError}
+                loading={
+                  <div className="text-center">
+                    <div className="text-4xl mb-2">⏳</div>
+                    <div style={{ color: 'var(--text-secondary)' }}>
+                      Chargement du PDF...
+                    </div>
+                  </div>
+                }
+              >
+                {zoomMode === 'two-page' && numPages > 1 ? (
+                  <div className="flex gap-4">
+                    {currentPage <= numPages && (
+                      <Page
+                        pageNumber={currentPage}
+                        width={getPageWidth()}
+                        renderTextLayer={true}
+                        renderAnnotationLayer={true}
+                      />
+                    )}
+                    {currentPage + 1 <= numPages && (
+                      <Page
+                        pageNumber={currentPage + 1}
+                        width={getPageWidth()}
+                        renderTextLayer={true}
+                        renderAnnotationLayer={true}
+                      />
+                    )}
+                  </div>
+                ) : (
+                  <Page
+                    pageNumber={currentPage}
+                    width={getPageWidth()}
+                    renderTextLayer={true}
+                    renderAnnotationLayer={true}
+                  />
+                )}
+              </Document>
+            ) : (
+              <div className="text-center">
+                <div className="text-4xl mb-2">⏳</div>
+                <div style={{ color: 'var(--text-secondary)' }}>
+                  Chargement...
+                </div>
               </div>
-              <div className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-                Le fichier PDF {chant.pdf} sera affiché ici
-              </div>
-              <div className="mt-6 p-4 rounded-lg" style={{ backgroundColor: 'var(--bg-secondary)' }}>
-                <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                  Note: Pour afficher les PDFs, placez les fichiers PDF dans le dossier assets/pdfs
-                </p>
-              </div>
-            </div>
+            )}
           </div>
 
           <button
@@ -135,7 +264,11 @@ function PdfViewer({ chant, onClose, onPrevious, onNext, hasPrevious, hasNext, i
       <div className="flex items-center justify-center gap-4 px-6 py-4 border-t"
            style={{ backgroundColor: 'var(--bg-secondary)', borderColor: 'var(--border-color)' }}>
         <button
-          className="p-2 rounded-lg transition-all duration-200 hover:bg-opacity-80"
+          onClick={previousPage}
+          disabled={currentPage === 1}
+          className={`p-2 rounded-lg transition-all duration-200 ${
+            currentPage === 1 ? 'opacity-30 cursor-not-allowed' : 'hover:bg-opacity-80'
+          }`}
           style={{ backgroundColor: 'var(--bg-card)' }}
           title="Page précédente (Ctrl + ↑)"
         >
@@ -143,11 +276,15 @@ function PdfViewer({ chant, onClose, onPrevious, onNext, hasPrevious, hasNext, i
         </button>
         
         <div className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-          Page {currentPage} / {numPages}
+          Page {currentPage} / {numPages || 1}
         </div>
         
         <button
-          className="p-2 rounded-lg transition-all duration-200 hover:bg-opacity-80"
+          onClick={nextPage}
+          disabled={currentPage === numPages}
+          className={`p-2 rounded-lg transition-all duration-200 ${
+            currentPage === numPages ? 'opacity-30 cursor-not-allowed' : 'hover:bg-opacity-80'
+          }`}
           style={{ backgroundColor: 'var(--bg-card)' }}
           title="Page suivante (Ctrl + ↓)"
         >
@@ -157,22 +294,35 @@ function PdfViewer({ chant, onClose, onPrevious, onNext, hasPrevious, hasNext, i
         <div className="flex-1"></div>
 
         <button
+          onClick={() => {
+            const modes = ['fit-page', 'two-page', 'fit-width'];
+            const currentIndex = modes.indexOf(zoomMode);
+            const prevIndex = (currentIndex - 1 + modes.length) % modes.length;
+            setZoomMode(modes[prevIndex]);
+          }}
           className="p-2 rounded-lg transition-all duration-200 hover:bg-opacity-80"
           style={{ backgroundColor: 'var(--bg-card)' }}
-          title="Zoom moins"
+          title="Mode zoom précédent"
         >
           <span className="text-lg">🔍-</span>
         </button>
         
         <button
+          onClick={() => {
+            const modes = ['fit-page', 'two-page', 'fit-width'];
+            const currentIndex = modes.indexOf(zoomMode);
+            const nextIndex = (currentIndex + 1) % modes.length;
+            setZoomMode(modes[nextIndex]);
+          }}
           className="p-2 rounded-lg transition-all duration-200 hover:bg-opacity-80"
           style={{ backgroundColor: 'var(--bg-card)' }}
-          title="Zoom plus"
+          title="Mode zoom suivant"
         >
           <span className="text-lg">🔍+</span>
         </button>
         
         <button
+          onClick={resetZoom}
           className="p-2 rounded-lg transition-all duration-200 hover:bg-opacity-80"
           style={{ backgroundColor: 'var(--bg-card)' }}
           title="Réinitialiser le zoom (Ctrl + 0)"

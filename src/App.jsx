@@ -4,6 +4,7 @@ import Search from './components/Search';
 import Favorites from './components/Favorites';
 import About from './components/About';
 import PdfViewer from './components/PdfViewer';
+import useKeyboardShortcuts from './hooks/useKeyboardShortcuts';
 
 function App() {
   const [currentTab, setCurrentTab] = useState('library');
@@ -12,6 +13,7 @@ function App() {
   const [favorites, setFavorites] = useState([]);
   const [selectedChant, setSelectedChant] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [dataLoaded, setDataLoaded] = useState(false);
 
   useEffect(() => {
     loadData();
@@ -49,31 +51,45 @@ function App() {
         const response = await fetch('/data/chants_base.json');
         const chants = await response.json();
         setChantsData(chants);
+        
+        const savedPrefs = localStorage.getItem('miredo-preferences');
+        if (savedPrefs) {
+          const prefs = JSON.parse(savedPrefs);
+          setTheme(prefs.theme || 'dark');
+          setFavorites(prefs.favorites || []);
+        }
       }
     } catch (error) {
       console.error('Error loading data:', error);
     } finally {
       setLoading(false);
+      setDataLoaded(true);
     }
   };
 
   const savePreferences = async () => {
+    const prefs = {
+      theme,
+      favorites,
+      zoomMode: 'fit-page',
+      lastOpened: selectedChant ? {
+        type: selectedChant.type,
+        numero: selectedChant.numero
+      } : null
+    };
+    
     if (window.electronAPI) {
-      await window.electronAPI.savePreferences({
-        theme,
-        favorites,
-        zoomMode: 'fit-page',
-        lastOpened: selectedChant ? {
-          type: selectedChant.type,
-          numero: selectedChant.numero
-        } : null
-      });
+      await window.electronAPI.savePreferences(prefs);
+    } else {
+      localStorage.setItem('miredo-preferences', JSON.stringify(prefs));
     }
   };
 
   useEffect(() => {
-    savePreferences();
-  }, [theme, favorites, selectedChant]);
+    if (dataLoaded) {
+      savePreferences();
+    }
+  }, [theme, favorites, selectedChant, dataLoaded]);
 
   const toggleTheme = () => {
     setTheme(prev => prev === 'dark' ? 'light' : 'dark');
@@ -129,6 +145,14 @@ function App() {
       setSelectedChant(chantsData[currentIndex + 1]);
     }
   };
+
+  useKeyboardShortcuts({
+    onSearch: () => {
+      if (!selectedChant) {
+        setCurrentTab('search');
+      }
+    },
+  });
 
   if (loading) {
     return (
